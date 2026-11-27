@@ -106,6 +106,13 @@ typedef struct prc_uint32_pair_s
       a level or two), so cost is roughly linear in boundary cell count, not
       3^depth */
 #define PRC_TRIM_BOUNDARY_SUBDIVIDE_MAX_DEPTH 7
+/* A face with many boundary cells (a fine grid) does not need each of them subdivided that far, and
+   the leaf triangles of all of them add up: a boundary cell gives about 6 * 2^depth of them (measured
+   on a NURBS face: 725 at depth 7, 61 at depth 3). prc_trim_boundary_subdivide_depth picks the
+   deepest depth, from PRC_TRIM_BOUNDARY_SUBDIVIDE_MAX_DEPTH down to ..._MIN_DEPTH, that keeps the
+   leaves of the whole face within PRC_TRIM_BOUNDARY_LEAF_BUDGET */
+#define PRC_TRIM_BOUNDARY_SUBDIVIDE_MIN_DEPTH 2
+#define PRC_TRIM_BOUNDARY_LEAF_BUDGET 50000
 #define VERTEX_COINCIDENCE_TOLERANCE 1e-7
 
 /* A standard type for curve sampling */
@@ -197,6 +204,7 @@ typedef struct prc_surface_params_s
 int prc_get_surface_data(prc_context *ctx, prc_type_surf *surface, prc_surface_sampling_info *sampling_info);
 
 /* Core prototypes */
+uint32_t prc_trim_boundary_subdivide_depth(uint32_t boundary_cells);
 int prc_tessellate_surface(prc_context *ctx, prc_data *data, uint32_t shell_index, uint32_t face_index, prc_topo_face *topo_face, uint8_t orientation, prc_nano_brep_ref_data *brep_ref_data, prc_topo_context *topo_context);
 
 /* Surfaces prototypes */

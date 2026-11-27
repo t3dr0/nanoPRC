@@ -2444,6 +2444,22 @@ prc_subdivide_trim_boundary_triangle(prc_context *ctx, uint32_t num_loops, const
     return 0;
 }
 
+/* How deep to subdivide the cells a trim boundary runs through, given how many there are: the deepest
+   depth whose leaf triangles for all of them (about 6 * 2^depth each) stay within
+   PRC_TRIM_BOUNDARY_LEAF_BUDGET, but never above PRC_TRIM_BOUNDARY_SUBDIVIDE_MAX_DEPTH or below
+   PRC_TRIM_BOUNDARY_SUBDIVIDE_MIN_DEPTH. A small face gets the full depth; a face whose fine grid
+   puts thousands of cells on the boundary gets less, since its cells are already small. */
+uint32_t
+prc_trim_boundary_subdivide_depth(uint32_t boundary_cells)
+{
+    uint32_t depth = PRC_TRIM_BOUNDARY_SUBDIVIDE_MAX_DEPTH;
+
+    while (depth > PRC_TRIM_BOUNDARY_SUBDIVIDE_MIN_DEPTH &&
+        (double)boundary_cells * 6.0 * (double)(1u << depth) > (double)PRC_TRIM_BOUNDARY_LEAF_BUDGET)
+        depth--;
+    return depth;
+}
+
 /* Evaluates the loop's curve coordinate b(a) at query coordinate q along
    wrap_axis (0 = u wraps, returns v; 1 = v wraps, returns u). */
    static double
@@ -2667,6 +2683,7 @@ prc_tessellate_trimmed_face(prc_context *ctx, prc_data *data, uint32_t shell_ind
     uint32_t v, t;
     int code;
     uint8_t *cell_processed = NULL;
+    uint32_t boundary_cells = 0;   /* cells with some but not all corners inside the trimmed region */
 
     code = prc_build_regular_grid(ctx, surface_eval_func, surf_params, sampling_info, orientation, &grid);
     if (code < 0)
@@ -2773,13 +2790,15 @@ prc_tessellate_trimmed_face(prc_context *ctx, prc_data *data, uint32_t shell_ind
                 uint32_t i11 = vnext_j * grid.vertex_samples_u + vnext_i;
                 uint32_t i01 = vnext_j * grid.vertex_samples_u + i;
 
-                if (prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i00]) &&
-                    prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i10]) &&
-                    prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i11]) &&
-                    prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i01]))
-                {
+                int corners_inside = prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i00]) +
+                    prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i10]) +
+                    prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i11]) +
+                    prc_point_inside_trimmed_region(num_loops, loop_samples, grid.uv[i01]);
+
+                if (corners_inside == 4)
                     cell_inside_raw[j * cell_count_u + i] = 1;
-                }
+                else if (corners_inside > 0)
+                    boundary_cells++;
             }
         }
 
@@ -2943,6 +2962,8 @@ prc_tessellate_trimmed_face(prc_context *ctx, prc_data *data, uint32_t shell_ind
 
     if (use_subdivision_fringe || has_wrapping_loop)
     {
+        uint32_t trim_boundary_depth = prc_trim_boundary_subdivide_depth(boundary_cells);
+
         for (j = 0; j < cell_count_v; j++)
         {
             for (i = 0; i < cell_count_u; i++)
@@ -2992,12 +3013,12 @@ prc_tessellate_trimmed_face(prc_context *ctx, prc_data *data, uint32_t shell_ind
                 else
                 {
                     code = prc_subdivide_trim_boundary_triangle(ctx, num_loops, loop_samples,
-                        uv00, uv10, uv11, 0, PRC_TRIM_BOUNDARY_SUBDIVIDE_MAX_DEPTH,
+                        uv00, uv10, uv11, 0, trim_boundary_depth,
                         &fringe_verts, &fringe_num_verts, &fringe_verts_cap,
                         &fringe_triangles, &fringe_num_triangles, &fringe_tris_cap);
                     if (code >= 0)
                         code = prc_subdivide_trim_boundary_triangle(ctx, num_loops, loop_samples,
-                            uv00, uv11, uv01, 0, PRC_TRIM_BOUNDARY_SUBDIVIDE_MAX_DEPTH,
+                            uv00, uv11, uv01, 0, trim_boundary_depth,
                             &fringe_verts, &fringe_num_verts, &fringe_verts_cap,
                             &fringe_triangles, &fringe_num_triangles, &fringe_tris_cap);
                 }
